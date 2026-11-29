@@ -10652,19 +10652,74 @@ function ttdCollect(){
 // "Could not find the 'district' column of 'ttd_db' in the schema cache". So nothing was
 // saved and the TTD Filler app never saw the booking. Now the booking is saved without the
 // missing column(s), and the page says which ones and how to add them.
+//
+// "duplicate key" is three different things, and used to be reported as one ("this code
+// already exists") even when nothing had that code:
+//  • the id counter is behind (rows were imported with their own ids): every new row is
+//    handed an id already taken. Worked around - saved with the next free id - and the
+//    note on the TTD tab gives the one line that fixes the counter for good.
+//  • the code really is taken: thrown with codeTaken, so the caller can read the list
+//    again and offer to replace that booking.
+//  • another unique rule (an ID number, say): the database's own words are passed on.
+function ttdDupDetails(e){
+  let d = '';
+  try { d = JSON.parse(e.raw || '{}').details || ''; } catch(_){}
+  return String(d || '');
+}
 async function ttdWrite(path, method, row){
   const body = Object.assign({}, row), dropped = [];
+  let idBehind = false;
   for (let i = 0; i < 15; i++){
     try {
-      return { rows: await supa(path, { method, body: JSON.stringify(body) }), dropped };
+      const rows = await supa(path, { method, body: JSON.stringify(body) });
+      if (idBehind) ttdIdNote(true);
+      return { rows, dropped, idBehind };
     } catch(e){
-      const m = /Could not find the '([^']+)' column/i.exec(String(e && e.message || ''));
-      if (!m || !Object.prototype.hasOwnProperty.call(body, m[1])) throw e;
-      delete body[m[1]];
-      dropped.push(m[1]);
+      const msg = String(e && e.message || '');
+      const m = /Could not find the '([^']+)' column/i.exec(msg);
+      if (m && Object.prototype.hasOwnProperty.call(body, m[1])){
+        delete body[m[1]];
+        dropped.push(m[1]);
+        continue;
+      }
+      if (e.pgCode === '23505' || /duplicate key/i.test(msg)){
+        const det = ttdDupDetails(e);
+        if (method === 'POST' && (/_pkey/i.test(msg) || /\(id\)=/i.test(det))){
+          // The counter is behind: the next id after the highest there is.
+          let top = 0;
+          try {
+            const r = await supa(`${TTD_TABLE}?select=id&order=id.desc&limit=1`);
+            top = (Array.isArray(r) && r[0] && +r[0].id) || 0;
+          } catch(_){}
+          body.id = Math.max(top, +body.id || 0) + 1;
+          idBehind = true;
+          continue;
+        }
+        if (/_code_key/i.test(msg) || /\(code\)=/i.test(det)){
+          const err = new Error('The code ' + (row.code || '') + ' is already in ttd_db.');
+          err.codeTaken = true;
+          throw err;
+        }
+        const err = new Error('Not saved — ' + (det || msg));
+        err.pgCode = '23505';
+        throw err;
+      }
+      throw e;
     }
   }
-  throw new Error('ttd_db is missing too many columns — run supabase-ttd.sql once in Supabase.');
+  throw new Error('ttd_db refused the booking too many times — run supabase-ttd.sql once in Supabase.');
+}
+
+// The id counter note: kept until fixed (the SQL below), shown with the column note.
+function ttdIdNote(on){
+  try { if (on) localStorage.setItem('ttd_id_behind', '1'); } catch(_){}
+  ttdSchemaNote();
+}
+
+// What a failed save says, the same in the editor and in Batch AI.
+function ttdSaveError(e){
+  if (e.status === 401 || e.status === 403) return 'Not allowed — writing to ttd_db needs a signed-in user. Run supabase-ttd.sql.';
+  return e.message;
 }
 
 // Said on the TTD page until a save goes through whole (kept across reloads).
@@ -10673,17 +10728,27 @@ function ttdSchemaNote(dropped){
     if (dropped && dropped.length) localStorage.setItem('ttd_missing_cols', dropped.join(','));
     else if (dropped) localStorage.removeItem('ttd_missing_cols');
   } catch(_){}
-  let cols = [];
-  try { cols = (localStorage.getItem('ttd_missing_cols') || '').split(',').filter(Boolean); } catch(_){}
+  let cols = [], idBehind = false;
+  try {
+    cols = (localStorage.getItem('ttd_missing_cols') || '').split(',').filter(Boolean);
+    idBehind = localStorage.getItem('ttd_id_behind') === '1';
+  } catch(_){}
   const el = document.getElementById('ttd-note');
   if (!el) return;
-  if (!cols.length){ el.style.display = 'none'; return; }
+  if (!cols.length && !idBehind){ el.style.display = 'none'; return; }
   el.style.display = '';
-  el.innerHTML = `⚠ Your <strong>ttd_db</strong> has no <strong>${cols.map(escHtml).join(', ')}</strong> column`
+  let html = '';
+  if (cols.length) html += `⚠ Your <strong>ttd_db</strong> has no <strong>${cols.map(escHtml).join(', ')}</strong> column`
     + `${cols.length > 1 ? 's' : ''} yet, so bookings are saved without ${cols.length > 1 ? 'them' : 'it'}. `
     + `In Supabase → SQL Editor run:<br><code style="font-size:12px;">${cols.map(c =>
         'alter table public.ttd_db add column if not exists ' + escHtml(c) + ' text;').join('<br>')}<br>`
     + `notify pgrst, 'reload schema';</code><br>then save the booking again.`;
+  if (idBehind) html += (html ? '<br><br>' : '') + `⚠ The <strong>ttd_db</strong> id counter is behind (rows were added with their `
+    + `own ids, e.g. an import), so new bookings are given a free id by hand. To fix it for good, run once in `
+    + `Supabase → SQL Editor:<br><code style="font-size:12px;">select setval(pg_get_serial_sequence('public.ttd_db','id'), `
+    + `(select coalesce(max(id),1) from public.ttd_db));</code><br>`
+    + `<button class="nb nb-ghost nb-sm" style="margin-top:6px;" onclick="try{localStorage.removeItem('ttd_id_behind')}catch(_){};ttdSchemaNote();">✓ DONE, HIDE THIS</button>`;
+  el.innerHTML = html;
 }
 
 async function ttdSave(){
@@ -10720,13 +10785,15 @@ async function ttdSave(){
     ctlFillCodes();
     ttdClose();
   } catch(e){
-    // 23505 is the unique index on code — a far more useful thing to say than
-    // the raw constraint name Postgres hands back.
-    ttdMsg(/23505|duplicate key/i.test(e.message)
-      ? 'A booking with the code ' + row.code + ' already exists.'
-      : (e.status === 401 || e.status === 403
-          ? 'Not allowed — writing to ttd_db needs a signed-in user. Run supabase-ttd.sql.'
-          : e.message), 'err');
+    if (e.codeTaken){
+      // Taken by a booking this list didn't have yet: the list read again, so it can be opened.
+      await ttdLoad();
+      const now = ttdRows.find(r => String(r.code||'').trim().toUpperCase() === String(row.code).toUpperCase());
+      ttdMsg(now ? `${row.code} is already in ttd_db (this list was out of date - it has been read again). Close this and open ${row.code} from the list to change it, or use another code.`
+                 : `${row.code} is in ttd_db but this login can't see it — check the "ttd read" policy (run supabase-ttd.sql), or use another code.`, 'err');
+    } else {
+      ttdMsg(ttdSaveError(e), 'err');
+    }
   } finally {
     btn.disabled = false; btn.textContent = '⬆ SAVE BOOKING';
   }
@@ -11196,6 +11263,30 @@ async function ttdxSave(){
   const btn = document.getElementById('ttdx-save');
   btn.disabled = true; btn.textContent = 'SAVING…'; ttdxMsg('');
   try {
+    await ttdxWriteRow(row, people, have);
+  } catch(e){
+    if (e.codeTaken){
+      // The list here was out of date: read it again, and offer what the user would have been offered.
+      await ttdLoad();
+      const now = ttdRows.find(r => String(r.code||'').trim().toUpperCase() === row.code);
+      if (!now){
+        ttdxMsg(`${row.code} is in ttd_db but this login can't see it — check the "ttd read" policy (run supabase-ttd.sql), or use another code.`, 'err');
+      } else if (confirm(`${row.code} is already in ttd_db with ${ttdSize(now)} people (this list was out of date - it has been read again).\n\nReplace them with these ${people.length}?`)){
+        try { await ttdxWriteRow(row, people, now); }
+        catch(e2){ ttdxMsg(ttdSaveError(e2), 'err'); }
+      } else {
+        ttdxMsg(`${row.code} is kept as it was. Use another code, or open it from the list.`, 'warn');
+      }
+    } else {
+      ttdxMsg(ttdSaveError(e), 'err');
+    }
+  } finally {
+    btn.disabled = false; btn.textContent = '⬆ SAVE BOOKING';
+  }
+}
+
+async function ttdxWriteRow(row, people, have){
+  {
     let w;
     if (have){
       w = await ttdWrite(`${TTD_TABLE}?id=eq.${encodeURIComponent(String(have.id))}`, 'PATCH', row);
@@ -11213,12 +11304,6 @@ async function ttdxSave(){
     toast(`BOOKING ${row.code} ${have ? 'UPDATED' : 'ADDED'} — ${people.length} ${people.length === 1 ? 'PERSON' : 'PEOPLE'}`, 'ok');
     ttdxReset();
     ttdxClose();
-  } catch(e){
-    ttdxMsg(/23505|duplicate key/i.test(e.message) ? 'A booking with the code ' + row.code + ' already exists.'
-      : (e.status === 401 || e.status === 403 ? 'Not allowed — writing to ttd_db needs a signed-in user. Run supabase-ttd.sql.'
-      : e.message), 'err');
-  } finally {
-    btn.disabled = false; btn.textContent = '⬆ SAVE BOOKING';
   }
 }
 
