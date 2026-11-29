@@ -2828,6 +2828,8 @@ body:not(.signed-out) #btn-signout{ display:inline-flex; }
       <button class="nb nb-blue" onclick="ttdLoad()">↻ REFRESH</button>
     </div>
   </div>
+  <div id="ttd-note" style="display:none;margin:0 24px 12px;padding:10px 14px;border-radius:12px;
+       background:rgba(245,158,11,.12);border:1px solid var(--orange);font-size:13px;line-height:1.5;"></div>
   <div class="stats-strip" id="ttd-strip" style="display:none;"></div>
   <div id="ttd-body"></div>
 </div>
@@ -10309,6 +10311,7 @@ function ttdFiltered(){
 }
 
 function ttdRender(){
+  ttdSchemaNote();
   const body = document.getElementById('ttd-body');
   const strip = document.getElementById('ttd-strip');
   const badge = document.getElementById('tc-ttd');
@@ -10645,6 +10648,44 @@ function ttdCollect(){
   return row;
 }
 
+// A ttd_db made before a column was added (district, pincode …) refuses the WHOLE row:
+// "Could not find the 'district' column of 'ttd_db' in the schema cache". So nothing was
+// saved and the TTD Filler app never saw the booking. Now the booking is saved without the
+// missing column(s), and the page says which ones and how to add them.
+async function ttdWrite(path, method, row){
+  const body = Object.assign({}, row), dropped = [];
+  for (let i = 0; i < 15; i++){
+    try {
+      return { rows: await supa(path, { method, body: JSON.stringify(body) }), dropped };
+    } catch(e){
+      const m = /Could not find the '([^']+)' column/i.exec(String(e && e.message || ''));
+      if (!m || !Object.prototype.hasOwnProperty.call(body, m[1])) throw e;
+      delete body[m[1]];
+      dropped.push(m[1]);
+    }
+  }
+  throw new Error('ttd_db is missing too many columns — run supabase-ttd.sql once in Supabase.');
+}
+
+// Said on the TTD page until a save goes through whole (kept across reloads).
+function ttdSchemaNote(dropped){
+  try {
+    if (dropped && dropped.length) localStorage.setItem('ttd_missing_cols', dropped.join(','));
+    else if (dropped) localStorage.removeItem('ttd_missing_cols');
+  } catch(_){}
+  let cols = [];
+  try { cols = (localStorage.getItem('ttd_missing_cols') || '').split(',').filter(Boolean); } catch(_){}
+  const el = document.getElementById('ttd-note');
+  if (!el) return;
+  if (!cols.length){ el.style.display = 'none'; return; }
+  el.style.display = '';
+  el.innerHTML = `⚠ Your <strong>ttd_db</strong> has no <strong>${cols.map(escHtml).join(', ')}</strong> column`
+    + `${cols.length > 1 ? 's' : ''} yet, so bookings are saved without ${cols.length > 1 ? 'them' : 'it'}. `
+    + `In Supabase → SQL Editor run:<br><code style="font-size:12px;">${cols.map(c =>
+        'alter table public.ttd_db add column if not exists ' + escHtml(c) + ' text;').join('<br>')}<br>`
+    + `notify pgrst, 'reload schema';</code><br>then save the booking again.`;
+}
+
 async function ttdSave(){
   const row = ttdCollect();
   if (!row.code){ ttdMsg('A booking code is required.', 'warn'); return; }
@@ -10659,17 +10700,21 @@ async function ttdSave(){
   const btn = document.getElementById('ttd-save');
   btn.disabled = true; btn.textContent = 'SAVING…'; ttdMsg('');
   try {
+    let dropped;
     if (ttdEditId == null){
-      const rows = await supa(TTD_TABLE, { method:'POST', body: JSON.stringify(row) });
-      if (Array.isArray(rows) && rows[0]) ttdRows.push(rows[0]);
+      const w = await ttdWrite(TTD_TABLE, 'POST', row);
+      dropped = w.dropped;
+      if (Array.isArray(w.rows) && w.rows[0]) ttdRows.push(w.rows[0]);
       toast('BOOKING ' + row.code.toUpperCase() + ' ADDED', 'ok');
     } else {
-      const rows = await supa(`${TTD_TABLE}?id=eq.${encodeURIComponent(String(ttdEditId))}`,
-                              { method:'PATCH', body: JSON.stringify(row) });
+      const w = await ttdWrite(`${TTD_TABLE}?id=eq.${encodeURIComponent(String(ttdEditId))}`, 'PATCH', row);
+      dropped = w.dropped;
       const i = ttdRows.findIndex(x => String(x.id) === String(ttdEditId));
-      if (i !== -1 && Array.isArray(rows) && rows[0]) ttdRows[i] = rows[0];
+      if (i !== -1 && Array.isArray(w.rows) && w.rows[0]) ttdRows[i] = w.rows[0];
       toast('BOOKING ' + row.code.toUpperCase() + ' UPDATED', 'ok');
     }
+    ttdSchemaNote(dropped);
+    if (dropped.length) toast('SAVED WITHOUT ' + dropped.join(', ').toUpperCase() + ' — SEE THE NOTE ON THE TTD TAB', 'warn');
     ttdRows.sort((a,b) => String(a.code||'').localeCompare(String(b.code||''), undefined, {numeric:true}));
     ttdRender();
     ctlFillCodes();
@@ -11151,15 +11196,17 @@ async function ttdxSave(){
   const btn = document.getElementById('ttdx-save');
   btn.disabled = true; btn.textContent = 'SAVING…'; ttdxMsg('');
   try {
+    let w;
     if (have){
-      const rows = await supa(`${TTD_TABLE}?id=eq.${encodeURIComponent(String(have.id))}`,
-                              { method:'PATCH', body: JSON.stringify(row) });
+      w = await ttdWrite(`${TTD_TABLE}?id=eq.${encodeURIComponent(String(have.id))}`, 'PATCH', row);
       const i = ttdRows.findIndex(x => String(x.id) === String(have.id));
-      if (i !== -1 && Array.isArray(rows) && rows[0]) ttdRows[i] = rows[0];
+      if (i !== -1 && Array.isArray(w.rows) && w.rows[0]) ttdRows[i] = w.rows[0];
     } else {
-      const rows = await supa(TTD_TABLE, { method:'POST', body: JSON.stringify(row) });
-      if (Array.isArray(rows) && rows[0]) ttdRows.push(rows[0]);
+      w = await ttdWrite(TTD_TABLE, 'POST', row);
+      if (Array.isArray(w.rows) && w.rows[0]) ttdRows.push(w.rows[0]);
     }
+    ttdSchemaNote(w.dropped);
+    if (w.dropped.length) toast('SAVED WITHOUT ' + w.dropped.join(', ').toUpperCase() + ' — SEE THE NOTE ON THE TTD TAB', 'warn');
     ttdRows.sort((a,b) => String(a.code||'').localeCompare(String(b.code||''), undefined, {numeric:true}));
     ttdRender();
     if (typeof ctlFillCodes === 'function') ctlFillCodes();
