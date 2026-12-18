@@ -1966,6 +1966,34 @@ body:not(.signed-out) #btn-signout{ display:inline-flex; }
 .bx-card.busy{border-color:var(--blue);}
 .bx-card.done{border-color:var(--green);}
 .bx-card.err {border-color:var(--red);}
+/* The end of the list: the next person is added right where you are - the page doesn't move. */
+.bx-add-tile{display:flex;align-items:center;justify-content:center;width:100%;min-height:84px;
+  border:1.5px dashed var(--line);border-radius:16px;background:transparent;color:var(--muted);
+  font-family:'Space Mono',monospace;font-size:12px;letter-spacing:1px;cursor:pointer;
+  transition:border-color .15s,background .15s,color .15s;}
+.bx-add-tile:hover{border-color:var(--accent);background:rgba(124,92,240,.07);color:var(--fg);}
+/* A card just added glows for a moment, so it is found without the page jumping to it. */
+.bx-card.bx-new{animation:bxNew 1.6s ease-out;}
+@keyframes bxNew{0%,35%{box-shadow:0 0 0 3px var(--accent);}100%{box-shadow:0 0 0 0 rgba(124,92,240,0);}}
+@media (prefers-reduced-motion: reduce){ .bx-card.bx-new{animation:none;outline:3px solid var(--accent);} }
+.bx-actions{display:flex;gap:8px;flex-wrap:wrap;}
+/* Model and Reading: set once, so folded into one line that says what they are. */
+.bx-settings{flex:1 1 100%;}
+.bx-settings>summary{cursor:pointer;list-style:none;font-family:'Space Mono',monospace;font-size:11.5px;
+  color:var(--muted);padding:4px 0;user-select:none;}
+.bx-settings>summary::-webkit-details-marker{display:none;}
+.bx-settings>summary::before{content:'▸ ';}
+.bx-settings[open]>summary::before{content:'▾ ';}
+.bx-settings[open]>summary{color:var(--text);}
+.bx-settings-body{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:6px;}
+@media (max-width:820px){
+  /* A phone: the team code across, the three actions side by side, the four counters in one row. */
+  #pg-batch .bx-tools > .fld{flex:1 1 100%;}
+  #pg-batch .bx-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;}
+  #pg-batch .bx-actions .nb{padding-left:4px !important;padding-right:4px !important;
+    font-size:12px !important;white-space:nowrap;}
+  #bx-strip.stats-strip{grid-template-columns:repeat(4,minmax(0,1fr)) !important;}
+}
 .bx-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
 .bx-head .n{font-family:'Space Mono',monospace;font-size:10px;letter-spacing:1.6px;color:var(--muted);}
 .bx-head .nm{font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -2707,35 +2735,43 @@ body:not(.signed-out) #btn-signout{ display:inline-flex; }
   <div class="chk-header">
     <div>
       <h2>BATCH SCAN</h2>
-      <p>One card per person. Drop everything you have for them into <strong>their own card</strong> —
-         the form page, the Aadhaar, a passport photo — then read the whole batch in one go.
-         Each card is scanned on its own, so pages never get mixed up between people.</p>
+      <p>One card per person: put their form page, Aadhaar and photo on <strong>their own card</strong>,
+         then <strong>🔍 SCAN ALL</strong> and <strong>⬆ SAVE ALL</strong>.</p>
     </div>
-    <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+    <div class="bx-tools" style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
       <div class="fld" style="margin:0;min-width:130px;">
         <label for="bx-code">Team code for all</label>
         <input id="bx-code" placeholder="e.g. KSS1" spellcheck="false" list="dl-code" oninput="bxPaintAll()" />
         <div class="bx-note" id="bx-code-note" style="margin-top:3px;"></div>
       </div>
-      <div class="fld" style="margin:0;min-width:168px;">
-        <label for="bx-model">Model</label>
-        <div style="display:flex;gap:5px;">
-          <input id="bx-model" list="bx-models" spellcheck="false" onchange="bxSetModel()" style="flex:1;min-width:0;" />
-          <button class="mini-btn" type="button" onclick="bxLoadModels()"
-                  title="Ask your key which models it can use">↻</button>
+      <div class="bx-actions">
+        <button class="nb nb-ghost" onclick="bxAdd(1)">✚ ADD PERSON</button>
+        <button class="nb nb-blue"  id="bx-scan" onclick="bxScanAll()">🔍 SCAN ALL</button>
+        <button class="nb nb-green" id="bx-save" onclick="bxSaveAll()">⬆ SAVE ALL</button>
+      </div>
+      <!-- Set once and rarely touched: folded away, its choice shown on the line itself. -->
+      <details class="bx-settings" id="bx-settings">
+        <summary>⚙ AI settings · <span id="bx-settings-sum"></span></summary>
+        <div class="bx-settings-body">
+          <div class="fld" style="margin:0;min-width:168px;">
+            <label for="bx-model">Model</label>
+            <div style="display:flex;gap:5px;">
+              <input id="bx-model" list="bx-models" spellcheck="false" onchange="bxSetModel()" style="flex:1;min-width:0;" />
+              <button class="mini-btn" type="button" onclick="bxLoadModels()"
+                      title="Ask your key which models it can use">↻</button>
+            </div>
+            <datalist id="bx-models"></datalist>
+          </div>
+          <div class="fld" style="margin:0;min-width:150px;">
+            <label for="bx-mode">Reading</label>
+            <select id="bx-mode" onchange="bxSetMode()">
+              <option value="fast">Lean — cheapest, reasoning off</option>
+              <option value="careful">Careful — reasoning on, several times the cost</option>
+            </select>
+          </div>
+          <div class="bx-note" id="bx-settings-note" style="flex:1 1 100%;"></div>
         </div>
-        <datalist id="bx-models"></datalist>
-      </div>
-      <div class="fld" style="margin:0;min-width:150px;">
-        <label for="bx-mode">Reading</label>
-        <select id="bx-mode" onchange="bxSetMode()">
-          <option value="fast">Lean — cheapest, reasoning off</option>
-          <option value="careful">Careful — reasoning on, several times the cost</option>
-        </select>
-      </div>
-      <button class="nb nb-ghost" onclick="bxAdd(1)">✚ ADD PERSON</button>
-      <button class="nb nb-blue"  id="bx-scan" onclick="bxScanAll()">🔍 SCAN ALL</button>
-      <button class="nb nb-green" id="bx-save" onclick="bxSaveAll()">⬆ SAVE ALL</button>
+      </details>
     </div>
   </div>
   <div class="stats-strip" id="bx-strip" style="display:none;"></div>
@@ -5782,6 +5818,7 @@ async function bxLoadModels(quiet){
       // underneath would otherwise still be naming the model that just died.
       bxMsg(`${was} is not available to your key — now using ${bxCfg.model}`, 'warn');
       toast('MODEL SWITCHED TO ' + bxCfg.model.toUpperCase(), 'warn');
+      bxSettingsSum();
     } else bxNote();
     return list;
   } catch(e){
@@ -6061,10 +6098,20 @@ function bxSetMode(){
   bxSaveCfg(); bxNote();
 }
 function bxNote(){
-  bxMsg(bxCareful()
-    ? `${bxModel()} · one card at a time, ${VISION_CAREFUL_DIM}px, reasoning ON — slower, and several times the cost per form`
-    : `${bxModel()} · four at once, ${VISION_MAX_DIM}px, reasoning off — the cheap setting`, 'muted');
+  bxSettingsSum();
+  // The message line stays free for what is happening (scanning, saving) - except the costly
+  // setting, said there too, so it is never left on by surprise.
+  bxMsg(bxCareful() ? '⚠ Careful reading is on — several times the cost per form (⚙ AI settings)' : '', 'warn');
   bxSyncModeControls();
+}
+// The folded "⚙ AI settings" line says what is chosen; the full story is inside it.
+function bxSettingsSum(){
+  const sum = document.getElementById('bx-settings-sum');
+  if (sum) sum.textContent = `${bxModel()} · ${bxCareful() ? 'Careful (costs more)' : 'Lean (cheapest)'}`;
+  const note = document.getElementById('bx-settings-note');
+  if (note) note.textContent = bxCareful()
+    ? `One card at a time, ${VISION_CAREFUL_DIM}px, reasoning ON — slower, and several times the cost per form.`
+    : `Four cards at once, ${VISION_MAX_DIM}px, reasoning off — the cheap setting.`;
 }
 // The same switch decides what a single-form scan costs, so it cannot live
 // only in the batch panel where a register-tab operator never sees it.
@@ -6083,18 +6130,47 @@ function ocrSetMode(){
   bxCfg.mode = document.getElementById('ocr-mode')?.value === 'careful' ? 'careful' : 'fast';
   bxCfg.modePicked = true;
   bxSaveCfg();
-  if (typeof bxNote === 'function' && document.getElementById('bx-note')) bxNote();
+  if (typeof bxNote === 'function' && document.getElementById('bx-settings-sum')) bxNote();
   else bxSyncModeControls();
   toast(bxCareful() ? 'CAREFUL — REASONING ON, COSTS MORE' : 'LEAN — REASONING OFF', 'inf');
 }
 
+// A new person goes at the end of the list and the page stays exactly where it is. (It used to
+// slide down to the new card - away from the ✚ button, which then had to be scrolled back to.)
+// The new card glows for a moment; when it is below the screen, a note says where it went.
 function bxAdd(n = 1, quiet){
+  const y = window.scrollY;
   for (let i = 0; i < n; i++)
     bxCards.push({ id: 'bx' + (++bxSeq), images: [], status: 'empty',
                    fields: {}, conf: {}, face: null, faceNote: '', error: '' });
   bxRender();
-  if (!quiet) document.getElementById('bx-cards').lastElementChild
-    ?.scrollIntoView({ behavior:'smooth', block:'center' });
+  if (quiet) return;
+  bxKeepScroll(window, y);
+  const el = document.getElementById(bxCards[bxCards.length - 1].id);
+  if (!el) return;
+  bxGlow(el);
+  if (el.getBoundingClientRect().top > window.innerHeight - 40)
+    toast(`✚ Person ${bxCards.length} added — at the end of the list ↓`, 'inf');
+}
+
+// Undo any jump the browser makes when cards change above what is on screen (its "scroll
+// anchoring"): the layout is settled first, then the view put back.
+function bxKeepScroll(scroller, y){
+  if (scroller === window){
+    void document.body.offsetHeight;
+    if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+  } else if (scroller){
+    void scroller.offsetHeight;
+    if (Math.abs(scroller.scrollTop - y) > 1) scroller.scrollTop = y;
+  }
+}
+
+function bxGlow(el){
+  el.classList.remove('bx-new');
+  void el.offsetWidth;                 // restart the glow if it was still on
+  el.classList.add('bx-new');
+  clearTimeout(el._bxGlow);
+  el._bxGlow = setTimeout(() => el.classList.remove('bx-new'), 1700);
 }
 
 function bxRemove(id){
@@ -6115,7 +6191,7 @@ function bxClearDone(){
 function bxRender(){
   const box = document.getElementById('bx-cards');
   const want = new Set(bxCards.map(c => c.id));
-  [...box.children].forEach(el => { if (!want.has(el.id)) el.remove(); });
+  [...box.children].forEach(el => { if (!want.has(el.id) && el.id !== 'bx-add-tile') el.remove(); });
 
   bxCards.forEach((c, idx) => {
     let el = document.getElementById(c.id);
@@ -6124,7 +6200,7 @@ function bxRender(){
       el.id = c.id;
       el.className = 'bx-card';
       el.innerHTML = `<div class="bx-head"></div>
-        <div class="bx-drop" id="${c.id}-drop">⬇ drop this person's images here<br><span style="font-size:10px;">form · ID · photo — or click to pick</span></div>
+        <div class="bx-drop" id="${c.id}-drop">📷 Tap to add this person's photos<br><span style="font-size:10px;">form page · Aadhaar · passport photo — or drop them here</span></div>
         <div class="bx-thumbs" id="${c.id}-thumbs"></div>
         <div class="bx-photo" id="${c.id}-photo" style="display:none;"></div>
         <div id="${c.id}-body"></div>`;
@@ -6134,6 +6210,19 @@ function bxRender(){
     if (box.children[idx] !== el) box.insertBefore(el, box.children[idx] || null);
     bxPaint(c);
   });
+
+  // "Add another person", always last: tapped at the bottom of the list, the new card appears
+  // right where it was, and it moves down one place.
+  let tile = document.getElementById('bx-add-tile');
+  if (!tile){
+    tile = document.createElement('button');
+    tile.type = 'button';
+    tile.id = 'bx-add-tile';
+    tile.className = 'bx-add-tile';
+    tile.textContent = '✚ Add another person';
+    tile.addEventListener('click', () => bxAdd(1));
+  }
+  if (box.lastElementChild !== tile) box.appendChild(tile);
   bxStrip();
 }
 
@@ -10893,8 +10982,14 @@ function ttdxCodeNote(){
 function ttdxAdd(){
   ttdxCapture();
   if (ttdxCards.length >= TTD_MAX_PARTY){ ttdxMsg(`A booking holds at most ${TTD_MAX_PARTY} people.`, 'warn'); return; }
-  ttdxCards.push(ttdxBlank());
+  // The sheet stays where it is - the new card takes the place the button was in - and glows a moment.
+  const sheet = document.getElementById('ttdx-overlay'), y = sheet ? sheet.scrollTop : 0;
+  const c = ttdxBlank();
+  ttdxCards.push(c);
   ttdxRender();
+  bxKeepScroll(sheet, y);
+  const el = document.getElementById(c.id);
+  if (el) bxGlow(el);
 }
 
 function ttdxRemove(id){
