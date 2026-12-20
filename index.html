@@ -12212,32 +12212,89 @@ function printTeamList() {
   toast(`TEAM LIST READY — ${teams.length} TEAMS`,'ok');
 }
 
-// ── print: one team roster ──────────────────────────────────────
+// ── print: one team's sheet ─────────────────────────────────────
+// Plain black on white, to hand over or send on: the team's code, every
+// member with their photo and all their details, and two blanks to fill in -
+// who books, and when. Nothing about this site is on it: the window's title
+// (the saved PDF's name) is the team's code, and with no page margin the
+// browser has no room for its own header and footer (this site's address, the
+// date). Each page's top and bottom margins come from the table's spacer rows,
+// which the browser repeats on every page.
 function printTeamSheet(code) {
   const t = buildTeams().find(x => x.code === code);
   if (!t) return;
   const L = t.leader;
+  const v = x => escHtml(String(x == null ? '' : x).trim());
   const rows = t.members.map((m, i) => {
-    const lead = String(m.id) === String(L?.id);
-    return `<tr style="background:${lead?'#fffbd6':(i%2?'#fafaf5':'#fff')}">
-      <td style="padding:7px;text-align:center;color:#888;font-size:11px;">${i+1}</td>
-      <td style="padding:7px;font-family:monospace;font-size:11px;font-weight:700;">${escHtml(m.code||'—')}</td>
-      <td style="padding:7px;"><strong>${escHtml(fullName(m))}</strong>${lead?' <span style="background:#111;color:#ffe500;font-size:9px;padding:1px 5px;font-family:monospace;">LEADER</span>':''}</td>
-      <td style="padding:7px;font-family:monospace;font-size:11px;">${escHtml(m.idNumber||'')}</td>
-      <td style="padding:7px;font-size:11px;">${escHtml(normDob(m.dob)||'—')}</td>
-      <td style="padding:7px;font-size:11px;">${escHtml(normGender(m.gender)||'—')}</td>
-      <td style="padding:7px;font-family:monospace;font-size:11px;">${escHtml(m.mobileNo||'—')}</td>
-      <td style="padding:7px;font-size:11px;">${escHtml([m.city,m.district].filter(Boolean).join(', '))}</td>
-      <td style="padding:7px;"></td>
+    const lead = !!L && String(m.id) === String(L.id);
+    const src = photoSrc(m.photoBase64);
+    const photo = src ? `<img class="ph" src="${escAttr(src)}" alt="">` : `<div class="ph none">No photo</div>`;
+    const addr = [m.doorNo, m.street, m.city, m.district, m.state].map(x => String(x == null ? '' : x).trim()).filter(Boolean).join(', ');
+    const rel = v(m.fatherOrSpouseName), id = v(m.idNumber), gen = v(normGender(m.gender)), mail = v(m.email), pin = v(m.pincode);
+    return `<tr>
+      <td class="n">${i + 1}</td>
+      <td>${photo}</td>
+      <td><div class="b">${v(fullName(m))}</div>${lead ? '<div class="ld">LEADER</div>' : ''}${rel ? `<div class="s"><span class="l">Father / Spouse</span><br>${rel}</div>` : ''}</td>
+      <td><div class="b">${v(m.code) || '—'}</div>${id ? `<div class="s"><span class="l">ID number</span><br>${id}</div>` : ''}</td>
+      <td>${v(normDob(m.dob)) || '—'}${gen ? `<div class="s">${gen}</div>` : ''}</td>
+      <td>${v(m.mobileNo) || '—'}${mail ? `<div class="s mail">${mail.replace('@', '@<wbr>')}</div>` : ''}</td>
+      <td>${escHtml(addr) || '—'}${pin ? `<div class="s">PIN ${pin}</div>` : ''}</td>
     </tr>`;
   }).join('');
-  openPrintWindow(t.name + ' — roster', `
-    <div class="hd"><div><h1>${escHtml(t.name)}</h1>
-      <div class="sb">CODES ${escHtml(t.range)} · LEADER: ${escHtml(fullName(L))} (${escHtml(L?.code||'')})${L?.mobileNo?' · '+escHtml(L.mobileNo):''}</div></div>
-      <div class="mt">${t.members.length} MEMBERS<br>${escHtml(new Date().toLocaleString('en-IN'))}</div></div>
-    <table><thead><tr><th>#</th><th>CODE</th><th>NAME</th><th>ID</th><th>DOB</th><th>GENDER</th><th>MOBILE</th><th>LOCATION</th><th>SIGNATURE</th></tr></thead>
-    <tbody>${rows}</tbody></table>`);
-  toast(`ROSTER READY — ${t.members.length} MEMBERS`,'ok');
+  const n = t.members.length;
+  openPlainSheet('Team ' + t.code, `
+    <div class="top"><div class="team">Team ${v(t.code)}</div><div>${n} member${n === 1 ? '' : 's'}</div></div>
+    <div class="blank"><span>Who to book</span><i></i></div>
+    <div class="blank"><span>When to book</span><i></i></div>
+    <table>
+      <colgroup><col style="width:8mm"><col style="width:24mm"><col style="width:34mm"><col style="width:29mm"><col style="width:21mm"><col style="width:36mm"><col></colgroup>
+      <thead><tr class="gap"><td colspan="7"></td></tr>
+        <tr><th>#</th><th>Photo</th><th>Name</th><th>Code / ID</th><th>DOB / Gender</th><th>Mobile / Email</th><th>Address</th></tr></thead>
+      <tfoot><tr class="gap"><td colspan="7"></td></tr></tfoot>
+      <tbody>${rows}</tbody>
+    </table>`);
+  toast(`TEAM SHEET READY — ${n} MEMBER${n === 1 ? '' : 'S'}`, 'ok');
+}
+
+// The plain print shell of the team sheet: no colours, no web fonts, and no
+// page margin (so no browser header or footer - see printTeamSheet).
+function openPlainSheet(title, inner) {
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escHtml(title)}</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{background:#fff;}
+  body{font-family:Arial,Helvetica,sans-serif;color:#000;font-size:9.5pt;line-height:1.3;padding:12mm 10mm 0;}
+  .top{display:flex;justify-content:space-between;align-items:baseline;gap:4mm;border-bottom:1.5pt solid #000;padding-bottom:2mm;margin-bottom:2mm;font-size:10pt;}
+  .team{font-size:20pt;font-weight:700;}
+  .blank{display:flex;align-items:flex-end;gap:3mm;height:10mm;font-size:11pt;font-weight:700;white-space:nowrap;}
+  .blank i{flex:1;border-bottom:1pt solid #000;}
+  table{width:100%;border-collapse:collapse;table-layout:fixed;}
+  .gap td{height:8mm;padding:0;border:0;}
+  th{font-size:7.5pt;text-transform:uppercase;letter-spacing:.4pt;text-align:left;padding:1.5mm;border-bottom:1pt solid #000;}
+  tbody td{padding:1.5mm;border-bottom:.5pt solid #888;vertical-align:top;overflow-wrap:anywhere;}
+  tbody tr{break-inside:avoid;page-break-inside:avoid;}
+  .n{text-align:center;white-space:nowrap;}
+  .ph{display:block;width:20mm;height:25mm;object-fit:cover;object-position:50% 25%;border:.5pt solid #000;}
+  .ph.none{display:flex;align-items:center;justify-content:center;text-align:center;font-size:7pt;color:#555;}
+  .b{font-weight:700;font-size:10pt;}
+  .ld{display:inline-block;margin-top:1mm;font-size:7pt;font-weight:700;border:.75pt solid #000;padding:0 1mm;}
+  .s{margin-top:1mm;}
+  .l{font-size:7pt;text-transform:uppercase;color:#444;}
+  .mail{font-size:8.5pt;}
+  @page{size:A4;margin:0;}
+  @media screen{body{width:210mm;margin:0 auto;padding-bottom:12mm;zoom:var(--fit,1);}}
+</style></head><body>${inner}
+<script>
+  // On a narrow screen (a phone): the whole A4 page, made smaller to fit - as it will print.
+  function fit(){var w=document.documentElement.clientWidth,a4=794;document.documentElement.style.setProperty('--fit',w<a4?(w/a4).toFixed(3):'1');}
+  fit();addEventListener('resize',fit);
+  window.onload=()=>window.print();
+<\/script></body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { toast('POP-UP BLOCKED — ALLOW POP-UPS TO PRINT','err'); return; }
+  w.document.write(html); w.document.close();
 }
 
 // shared print shell
