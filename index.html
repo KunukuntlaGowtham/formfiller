@@ -2980,11 +2980,33 @@ body:not(.signed-out) #btn-signout{ display:inline-flex; }
       </div>
       <button class="nb nb-purple" onclick="openMergeModal()">⇄ MERGE TEAMS</button>
       <button class="nb nb-red" onclick="printTeamList()">📄 PRINT TEAM LIST</button>
+      <button class="nb nb-green" onclick="openCardsModal()">🎴 BOOKER CARDS</button>
       <button class="nb nb-blue" onclick="renderTeams()">↻ REFRESH</button>
     </div>
   </div>
   <div class="stats-strip" id="teams-strip" style="display:none;"></div>
   <div id="teams-body"></div>
+</div>
+
+<!-- ═══════════════════ MODAL: BOOKER CARDS ═══════════════════ -->
+<div class="overlay" id="cards-overlay">
+  <div class="modal" style="max-width:720px;" role="dialog" aria-modal="true" aria-label="Booker cards from Leader Copy PDFs">
+    <div class="modal-title">BOOKER <span class="hi">CARDS</span></div>
+    <p style="font-size:13px;color:var(--muted,#777);margin:-6px 0 14px;line-height:1.5;">
+      Upload the <strong>Leader Copy</strong> PDFs. Each one's team‑leader name and photo are read right here in your browser — nothing is uploaded anywhere. Then print <strong>booker cards</strong> (8 a sheet) or a <strong>glance list</strong> (15 a page). Booked‑by, date preference and mobile are left blank to fill in by hand.
+    </p>
+    <label class="nb nb-blue" style="cursor:pointer;display:inline-block;">⬆ ADD LEADER COPY PDFS
+      <input type="file" id="cards-file" accept="application/pdf,.pdf" multiple style="display:none;" onchange="onBookerFiles(this)">
+    </label>
+    <span id="cards-count" style="margin-left:10px;font-size:13px;color:var(--muted,#777);"></span>
+    <div id="cards-list" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto;"></div>
+    <div class="modal-footer">
+      <button class="nb nb-ghost" onclick="clearBookers()">CLEAR</button>
+      <button class="nb nb-ghost" onclick="closeOverlay('cards-overlay')">CLOSE</button>
+      <button class="nb nb-blue" onclick="printGlance()">🖨 GLANCE (15/PAGE)</button>
+      <button class="nb nb-green" onclick="printCards()">🖨 CARDS (8/SHEET)</button>
+    </div>
+  </div>
 </div>
 
 <!-- ═══════════════════ PAGE: STAFF ═══════════════════ -->
@@ -12294,6 +12316,275 @@ function openPlainSheet(title, inner) {
 <\/script></body></html>`;
   const w = window.open('', '_blank');
   if (!w) { toast('POP-UP BLOCKED — ALLOW POP-UPS TO PRINT','err'); return; }
+  w.document.write(html); w.document.close();
+}
+
+// ════════════════ BOOKER CARDS (upload Leader Copy PDFs) ════════════════
+// Upload per-team "Leader Copy" PDFs; read each one's team-leader name (the
+// title) and photo (row 1) in the browser, then print booker cards (8 a sheet)
+// or a glance list (15 a page). The PDFs never leave the browser.
+let bookerTeams = [];
+let _pdfjs = null;
+function rid(){ return Math.random().toString(36).slice(2, 9); }
+function openCardsModal(){ renderBookerList(); openOverlay('cards-overlay'); }
+function clearBookers(){ bookerTeams = []; renderBookerList(); }
+function removeBooker(id){ bookerTeams = bookerTeams.filter(t => t.id !== id); renderBookerList(); }
+function syncBookerName(id, val){ const t = bookerTeams.find(x => x.id === id); if (t) t.name = val; }
+
+function nameFromFile(fn){
+  return String(fn || '').replace(/\.pdf$/i, '')
+    .replace(/\b(leader|my)\b[\s_-]*copy\b/ig, '')
+    .replace(/[_]+/g, ' ').replace(/^[\s-]+|[\s-]+$/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function ensurePdfjs(){
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (!_pdfjs) _pdfjs = loadScriptOnce('vendor/pdfjs/pdf.min.js').then(function(){
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
+    return window.pdfjsLib;
+  });
+  return _pdfjs;
+}
+
+async function onBookerFiles(input){
+  const files = Array.prototype.slice.call(input.files || [])
+    .filter(function(f){ return /\.pdf$/i.test(f.name) || f.type === 'application/pdf'; });
+  input.value = '';
+  if (!files.length) return;
+  let lib;
+  try { lib = await ensurePdfjs(); }
+  catch(e){ toast('COULD NOT LOAD THE PDF READER — NEEDS INTERNET THE FIRST TIME', 'err'); return; }
+  toast('READING ' + files.length + ' PDF' + (files.length === 1 ? '' : 'S') + '…');
+  for (const f of files){
+    let t;
+    try { t = await extractLeader(lib, f); }
+    catch(e){ console.warn('booker pdf failed', f.name, e); t = { id: rid(), name: nameFromFile(f.name), photo: null, file: f.name }; }
+    bookerTeams.push(t); renderBookerList();
+  }
+  toast(bookerTeams.length + ' TEAM' + (bookerTeams.length === 1 ? '' : 'S') + ' LOADED', 'ok');
+}
+
+// Read one Leader Copy PDF -> { name, photo }.
+async function extractLeader(lib, file){
+  const data = new Uint8Array(await file.arrayBuffer());
+  const pdf = await lib.getDocument({ data: data }).promise;
+  try {
+    const page = await pdf.getPage(1);
+    // Render page 1 once (used both to crop the leader photo upright, and to decode images).
+    const vp = page.getViewport({ scale: 2.5 });
+    const cv = document.createElement('canvas');
+    cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    // Name = the topmost line of text (the title); fall back to the file name.
+    let name = '';
+    try {
+      const tc = await page.getTextContent();
+      const its = tc.items.filter(function(i){ return i.str && i.str.trim(); });
+      if (its.length){
+        let maxY = -1e9;
+        its.forEach(function(i){ if (i.transform[5] > maxY) maxY = i.transform[5]; });
+        name = its.filter(function(i){ return Math.abs(i.transform[5] - maxY) < 3; })
+          .sort(function(a, b){ return a.transform[4] - b.transform[4]; })
+          .map(function(i){ return i.str; }).join('').replace(/\s+/g, ' ').trim();
+      }
+    } catch(_){}
+    if (!name) name = nameFromFile(file.name);
+    let photo = null;
+    try { photo = await photoByCrop(lib, page, vp, cv); } catch(_){}
+    if (!photo) { try { photo = await firstPhotoRaw(lib, page); } catch(_){} }
+    return { id: rid(), name: name, photo: photo, file: file.name };
+  } finally {
+    try { await pdf.destroy(); } catch(_){}
+  }
+}
+
+// The team leader is row 1, so the first portrait-shaped image on page 1 is their
+// photo. Crop it from the RENDERED page (so it keeps the upright orientation the
+// PDF draws it at, even when the stored image is rotated) by following the draw
+// transform to the image's rectangle on the canvas.
+async function photoByCrop(lib, page, vp, cv){
+  const ops = await page.getOperatorList();
+  const OPS = lib.OPS;
+  const imgFns = [OPS.paintImageXObject, OPS.paintJpegXObject, OPS.paintInlineImageXObject].filter(function(x){ return x != null; });
+  const V = vp.transform;
+  let A = [1, 0, 0, 1, 0, 0];
+  const stack = [];
+  const mul = function(m, n){ return [
+    m[0]*n[0] + m[2]*n[1], m[1]*n[0] + m[3]*n[1],
+    m[0]*n[2] + m[2]*n[3], m[1]*n[2] + m[3]*n[3],
+    m[0]*n[4] + m[2]*n[5] + m[4], m[1]*n[4] + m[3]*n[5] + m[5] ]; };
+  const ap = function(m, x, y){ return [ m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5] ]; };
+  for (let i = 0; i < ops.fnArray.length; i++){
+    const fn = ops.fnArray[i];
+    if (fn === OPS.save) stack.push(A.slice());
+    else if (fn === OPS.restore){ if (stack.length) A = stack.pop(); }
+    else if (fn === OPS.transform) A = mul(A, ops.argsArray[i]);
+    else if (fn === OPS.paintFormXObjectBegin){ stack.push(A.slice()); const m = ops.argsArray[i][0]; if (m) A = mul(A, m); }
+    else if (fn === OPS.paintFormXObjectEnd){ if (stack.length) A = stack.pop(); }
+    else if (imgFns.indexOf(fn) >= 0){
+      const D = mul(V, A);
+      const pts = [ap(D,0,0), ap(D,1,0), ap(D,1,1), ap(D,0,1)];
+      const xs = pts.map(function(p){ return p[0]; }), ys = pts.map(function(p){ return p[1]; });
+      let x0 = Math.max(0, Math.floor(Math.min.apply(null, xs)));
+      let y0 = Math.max(0, Math.floor(Math.min.apply(null, ys)));
+      let x1 = Math.min(cv.width, Math.ceil(Math.max.apply(null, xs)));
+      let y1 = Math.min(cv.height, Math.ceil(Math.max.apply(null, ys)));
+      const w = x1 - x0, h = y1 - y0;
+      if (w > 30 && h > 30 && h >= w * 0.9 && h > cv.height * 0.03){
+        const out = document.createElement('canvas'); out.width = w; out.height = h;
+        out.getContext('2d').drawImage(cv, x0, y0, w, h, 0, 0, w, h);
+        try { return out.toDataURL('image/jpeg', 0.86); } catch(_){ return null; }
+      }
+    }
+  }
+  return null;
+}
+
+// Fallback: the raw first portrait embedded image (used only if the crop fails).
+async function firstPhotoRaw(lib, page){
+  const ops = await page.getOperatorList();
+  const OPS = lib.OPS;
+  const imgFns = [OPS.paintImageXObject, OPS.paintJpegXObject].filter(function(x){ return x != null; });
+  for (let i = 0; i < ops.fnArray.length; i++){
+    if (imgFns.indexOf(ops.fnArray[i]) < 0) continue;
+    const nm = ops.argsArray[i][0];
+    if (typeof nm !== 'string') continue;
+    let img = null;
+    try { img = await getImgObj(page, nm); } catch(_){}
+    if (!img) continue;
+    const w = img.width || (img.bitmap && img.bitmap.width);
+    const h = img.height || (img.bitmap && img.bitmap.height);
+    if (!w || !h || h < w * 0.9 || h < 60) continue;
+    const url = imgToDataUrl(img);
+    if (url) return url;
+  }
+  return null;
+}
+
+function getImgObj(page, name){
+  return new Promise(function(resolve){
+    try { if (page.objs.has(name)) return resolve(page.objs.get(name)); } catch(_){}
+    try { page.objs.get(name, resolve); } catch(_){ resolve(null); }
+  });
+}
+
+function imgToDataUrl(img){
+  const w = img.width || (img.bitmap && img.bitmap.width);
+  const h = img.height || (img.bitmap && img.bitmap.height);
+  if (!w || !h) return null;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const cx = c.getContext('2d');
+  if (img.bitmap){ cx.drawImage(img.bitmap, 0, 0, w, h); }
+  else if (img.data){
+    const n = w * h, d = img.data, id = cx.createImageData(w, h), o = id.data;
+    if (d.length === n * 4){ o.set(d); }
+    else if (d.length === n * 3){ for (let i = 0, j = 0; i < n; i++){ o[j++] = d[i*3]; o[j++] = d[i*3+1]; o[j++] = d[i*3+2]; o[j++] = 255; } }
+    else if (d.length === n){ for (let i = 0; i < n; i++){ o[i*4] = o[i*4+1] = o[i*4+2] = d[i]; o[i*4+3] = 255; } }
+    else return null;
+    cx.putImageData(id, 0, 0);
+  } else return null;
+  try { return c.toDataURL('image/jpeg', 0.85); } catch(_){ return null; }
+}
+
+function renderBookerList(){
+  const box = document.getElementById('cards-list');
+  const cnt = document.getElementById('cards-count');
+  if (!box) return;
+  if (cnt) cnt.textContent = bookerTeams.length ? (bookerTeams.length + ' team' + (bookerTeams.length === 1 ? '' : 's') + ' loaded') : '';
+  if (!bookerTeams.length){
+    box.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted,#999);font-size:13px;border:1px dashed var(--line,#ccc);border-radius:8px;">No PDFs yet — tap “Add Leader Copy PDFs”.</div>';
+    return;
+  }
+  box.innerHTML = bookerTeams.map(function(t){
+    const pic = t.photo
+      ? '<img src="' + escAttr(t.photo) + '" style="width:34px;height:42px;object-fit:cover;object-position:50% 25%;border-radius:4px;border:1px solid #ccc;flex:none;">'
+      : '<div style="width:34px;height:42px;border-radius:4px;border:1px dashed #bbb;flex:none;display:flex;align-items:center;justify-content:center;font-size:8px;color:#999;text-align:center;line-height:1.1;">no<br>photo</div>';
+    return '<div style="display:flex;align-items:center;gap:10px;border:1px solid var(--line,#ddd);border-radius:8px;padding:6px 8px;">'
+      + pic
+      + '<input id="bn-' + t.id + '" value="' + escAttr(t.name) + '" placeholder="Team leader name" oninput="syncBookerName(\'' + t.id + '\',this.value)" style="flex:1;min-width:0;padding:7px 9px;border:1px solid var(--line,#ccc);border-radius:6px;font:inherit;background:var(--card,#fff);color:inherit;">'
+      + '<button class="nb nb-ghost nb-sm" onclick="removeBooker(\'' + t.id + '\')" title="Remove">✕</button>'
+      + '</div>';
+  }).join('');
+}
+
+function printCards(){
+  if (!bookerTeams.length){ toast('ADD SOME LEADER COPY PDFS FIRST', 'err'); return; }
+  const card = function(t){
+    return '<div class="bc">'
+      + (t.photo ? '<img class="bcph" src="' + escAttr(t.photo) + '" alt="">' : '<div class="bcph none">No photo</div>')
+      + '<div class="bci">'
+      +   '<div class="bcn">' + (escHtml(t.name) || '&nbsp;') + '</div>'
+      +   '<div class="bcf"><span>Booked by</span><i></i></div>'
+      +   '<div class="bcf"><span>Date preference</span><i></i></div>'
+      +   '<div class="bcf"><span>Mobile number</span><i></i></div>'
+      + '</div></div>';
+  };
+  let pages = '';
+  for (let i = 0; i < bookerTeams.length; i += 8){
+    pages += '<div class="sheet">' + bookerTeams.slice(i, i + 8).map(card).join('') + '</div>';
+  }
+  const css =
+      '.sheet{padding:10mm;display:grid;grid-template-columns:1fr 1fr;gap:6mm;page-break-after:always;}'
+    + '.sheet:last-child{page-break-after:auto;}'
+    + '.bc{height:62mm;border:1.2pt solid #000;border-radius:2mm;padding:5mm;display:flex;gap:5mm;align-items:flex-start;overflow:hidden;break-inside:avoid;}'
+    + '.bcph{width:28mm;height:34mm;object-fit:cover;object-position:50% 25%;border:.5pt solid #000;flex:none;}'
+    + '.bcph.none{width:28mm;height:34mm;display:flex;align-items:center;justify-content:center;font-size:8pt;color:#666;text-align:center;border:.5pt dashed #999;}'
+    + '.bci{flex:1;min-width:0;display:flex;flex-direction:column;}'
+    + '.bcn{font-size:14pt;font-weight:700;line-height:1.15;margin-bottom:2mm;overflow-wrap:anywhere;}'
+    + '.bcf{display:flex;align-items:flex-end;gap:2mm;margin-top:3.5mm;font-size:10pt;}'
+    + '.bcf span{white-space:nowrap;color:#333;}'
+    + '.bcf i{flex:1;border-bottom:1pt solid #000;height:5mm;}';
+  openSheet('Booker cards', pages, css);
+  toast('BOOKER CARDS READY — ' + bookerTeams.length + ' TEAM' + (bookerTeams.length === 1 ? '' : 'S'), 'ok');
+}
+
+function printGlance(){
+  if (!bookerTeams.length){ toast('ADD SOME LEADER COPY PDFS FIRST', 'err'); return; }
+  const when = escHtml(new Date().toLocaleDateString('en-IN'));
+  let pages = '';
+  for (let i = 0; i < bookerTeams.length; i += 15){
+    const rows = bookerTeams.slice(i, i + 15).map(function(t, k){
+      return '<tr><td class="gn">' + (i + k + 1) + '</td>'
+        + '<td>' + (t.photo ? '<img class="gph" src="' + escAttr(t.photo) + '">' : '<div class="gph none"></div>') + '</td>'
+        + '<td class="gt">' + (escHtml(t.name) || '—') + '</td>'
+        + '<td></td><td></td><td></td></tr>';
+    }).join('');
+    pages += '<div class="gpage">'
+      + '<div class="gh"><div class="gtitle">WHO BOOKS WHICH TEAM</div><div class="gsub">' + bookerTeams.length + ' teams · ' + when + '</div></div>'
+      + '<table><colgroup><col style="width:9mm"><col style="width:17mm"><col><col style="width:44mm"><col style="width:26mm"><col style="width:30mm"></colgroup>'
+      + '<thead><tr><th>#</th><th>Photo</th><th>Team</th><th>Booked by</th><th>Date</th><th>Mobile</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody></table></div>';
+  }
+  const css =
+      '.gpage{padding:12mm 10mm;page-break-after:always;}'
+    + '.gpage:last-child{page-break-after:auto;}'
+    + '.gh{display:flex;justify-content:space-between;align-items:baseline;gap:4mm;border-bottom:1.5pt solid #000;padding-bottom:2mm;margin-bottom:3mm;}'
+    + '.gtitle{font-size:15pt;font-weight:700;}'
+    + '.gsub{font-size:9pt;color:#444;}'
+    + 'table{width:100%;border-collapse:collapse;table-layout:fixed;}'
+    + 'th{font-size:8pt;text-transform:uppercase;letter-spacing:.3pt;text-align:left;padding:2mm 1.5mm;border-bottom:1pt solid #000;}'
+    + 'tbody td{height:14mm;border-bottom:.5pt solid #999;padding:1.5mm;vertical-align:middle;overflow:hidden;}'
+    + '.gn{text-align:center;color:#666;}'
+    + '.gt{font-weight:700;font-size:10.5pt;overflow-wrap:anywhere;}'
+    + '.gph{width:12mm;height:15mm;object-fit:cover;object-position:50% 25%;border:.5pt solid #000;display:block;}'
+    + '.gph.none{width:12mm;height:15mm;border:.5pt dashed #bbb;}';
+  openSheet('Glance — who books which team', pages, css);
+  toast('GLANCE LIST READY — ' + bookerTeams.length + ' TEAM' + (bookerTeams.length === 1 ? '' : 'S'), 'ok');
+}
+
+// A plain print window (no margins so the browser adds no header/footer), with
+// the A4 page scaled to fit a phone screen - the same approach as the team sheet.
+function openSheet(title, inner, css){
+  const html = '<!DOCTYPE html><html><head><meta charset="UTF-8">'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + escHtml(title) + '</title>'
+    + '<style>*{box-sizing:border-box;margin:0;padding:0;}html,body{background:#fff;}'
+    + 'body{font-family:Arial,Helvetica,sans-serif;color:#000;}'
+    + '@page{size:A4;margin:0;}@media screen{body{width:210mm;margin:0 auto;zoom:var(--fit,1);}}'
+    + css + '</style></head><body>' + inner
+    + '<script>function fit(){var w=document.documentElement.clientWidth,a4=794;document.documentElement.style.setProperty("--fit",w<a4?(w/a4).toFixed(3):"1");}fit();addEventListener("resize",fit);window.onload=function(){setTimeout(function(){window.print();},150);};<\/script>'
+    + '</body></html>';
+  const w = window.open('', '_blank');
+  if (!w){ toast('POP-UP BLOCKED — ALLOW POP-UPS TO PRINT', 'err'); return; }
   w.document.write(html); w.document.close();
 }
 
