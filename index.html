@@ -12541,34 +12541,37 @@ function printCards(){
 function printGlance(){
   if (!bookerTeams.length){ toast('ADD SOME LEADER COPY PDFS FIRST', 'err'); return; }
   const when = escHtml(new Date().toLocaleDateString('en-IN'));
-  let pages = '';
-  for (let i = 0; i < bookerTeams.length; i += 15){
-    const rows = bookerTeams.slice(i, i + 15).map(function(t, k){
-      return '<tr><td class="gn">' + (i + k + 1) + '</td>'
-        + '<td>' + (t.photo ? '<img class="gph" src="' + escAttr(t.photo) + '">' : '<div class="gph none"></div>') + '</td>'
-        + '<td class="gt">' + (escHtml(t.name) || '—') + '</td>'
-        + '<td></td><td></td><td></td></tr>';
-    }).join('');
-    pages += '<div class="gpage">'
-      + '<div class="gh"><div class="gtitle">WHO BOOKS WHICH TEAM</div><div class="gsub">' + bookerTeams.length + ' teams · ' + when + '</div></div>'
-      + '<table><colgroup><col style="width:9mm"><col style="width:17mm"><col><col style="width:44mm"><col style="width:26mm"><col style="width:30mm"></colgroup>'
-      + '<thead><tr><th>#</th><th>Photo</th><th>Team</th><th>Booked by</th><th>Date</th><th>Mobile</th></tr></thead>'
-      + '<tbody>' + rows + '</tbody></table></div>';
-  }
+  // One continuous table: the browser flows rows across pages and repeats the
+  // column header on each (thead = table-header-group), so every page fills up
+  // instead of being capped at a fixed count that overflowed and left a gap.
+  const rows = bookerTeams.map(function(t, k){
+    return '<tr><td class="gn">' + (k + 1) + '</td>'
+      + '<td>' + (t.photo ? '<img class="gph" src="' + escAttr(t.photo) + '">' : '<div class="gph none"></div>') + '</td>'
+      + '<td class="gt">' + (escHtml(t.name) || '—') + '</td>'
+      + '<td></td><td></td><td></td></tr>';
+  }).join('');
+  const inner = '<div class="gwrap">'
+    + '<div class="gh"><div class="gtitle">WHO BOOKS WHICH TEAM</div><div class="gsub">' + bookerTeams.length + ' teams · ' + when + '</div></div>'
+    + '<table><colgroup><col style="width:9mm"><col style="width:15mm"><col><col style="width:42mm"><col style="width:24mm"><col style="width:28mm"></colgroup>'
+    + '<thead><tr><th>#</th><th>Photo</th><th>Team</th><th>Booked by</th><th>Date</th><th>Mobile</th></tr></thead>'
+    + '<tbody>' + rows + '</tbody></table></div>';
   const css =
-      '.gpage{padding:12mm 10mm;page-break-after:always;}'
-    + '.gpage:last-child{page-break-after:auto;}'
+      '@page{size:A4;margin:11mm 10mm;}'
+    + '.gwrap{padding:0;}'
+    + '@media screen{.gwrap{padding:11mm 10mm;}}'
     + '.gh{display:flex;justify-content:space-between;align-items:baseline;gap:4mm;border-bottom:1.5pt solid #000;padding-bottom:2mm;margin-bottom:3mm;}'
     + '.gtitle{font-size:15pt;font-weight:700;}'
     + '.gsub{font-size:9pt;color:#444;}'
     + 'table{width:100%;border-collapse:collapse;table-layout:fixed;}'
-    + 'th{font-size:8pt;text-transform:uppercase;letter-spacing:.3pt;text-align:left;padding:2mm 1.5mm;border-bottom:1pt solid #000;}'
-    + 'tbody td{height:14mm;border-bottom:.5pt solid #999;padding:1.5mm;vertical-align:middle;overflow:hidden;}'
+    + 'thead{display:table-header-group;}'
+    + 'th{font-size:8pt;text-transform:uppercase;letter-spacing:.3pt;text-align:left;padding:1.5mm;border-bottom:1pt solid #000;}'
+    + 'tr{page-break-inside:avoid;break-inside:avoid;}'
+    + 'tbody td{height:13mm;border-bottom:.5pt solid #999;padding:1mm 1.5mm;vertical-align:middle;overflow:hidden;}'
     + '.gn{text-align:center;color:#666;}'
     + '.gt{font-weight:700;font-size:10.5pt;overflow-wrap:anywhere;}'
-    + '.gph{width:12mm;height:15mm;object-fit:cover;object-position:50% 25%;border:.5pt solid #000;display:block;}'
-    + '.gph.none{width:12mm;height:15mm;border:.5pt dashed #bbb;}';
-  openSheet('Glance — who books which team', pages, css);
+    + '.gph{width:11mm;height:13mm;object-fit:cover;object-position:50% 25%;border:.5pt solid #000;display:block;}'
+    + '.gph.none{width:11mm;height:13mm;border:.5pt dashed #bbb;}';
+  openSheet('Glance — who books which team', inner, css);
   toast('GLANCE LIST READY — ' + bookerTeams.length + ' TEAM' + (bookerTeams.length === 1 ? '' : 'S'), 'ok');
 }
 
