@@ -2981,7 +2981,6 @@ body:not(.signed-out) #btn-signout{ display:inline-flex; }
       <button class="nb nb-purple" onclick="openMergeModal()">⇄ MERGE TEAMS</button>
       <button class="nb nb-red" onclick="printTeamList()">📄 PRINT TEAM LIST</button>
       <button class="nb nb-green" onclick="openCardsModal()">🎴 BOOKER CARDS</button>
-      <button class="nb nb-yellow" id="btn-call-team" onclick="openCallModal()" style="display:none;">📞 CALL TEAM</button>
       <button class="nb nb-blue" onclick="renderTeams()">↻ REFRESH</button>
     </div>
   </div>
@@ -3009,39 +3008,6 @@ body:not(.signed-out) #btn-signout{ display:inline-flex; }
     </div>
   </div>
 </div>
-
-<!-- ═══════════════════ MODAL: CALL TEAM (Gowtham Admin app only) ═══════════════════ -->
-<div class="overlay" id="call-overlay">
-  <div class="modal" style="max-width:560px;" role="dialog" aria-modal="true" aria-label="Call a team member">
-    <div class="modal-title">CALL <span class="hi">TEAM</span></div>
-    <p style="font-size:13px;color:var(--muted,#777);margin:-6px 0 12px;line-height:1.5;">
-      One tap calls the member straight from your phone — on <strong>SIM&nbsp;2</strong> when the phone allows it. 💬 opens their WhatsApp chat.
-    </p>
-    <div class="search-wrap" style="max-width:100%;margin-bottom:12px;">
-      <span class="ico" aria-hidden="true">⌕</span>
-      <input type="text" id="call-search" placeholder="Search team, name, number…" aria-label="Search members" oninput="renderCallList()" />
-    </div>
-    <div id="call-list" style="display:flex;flex-direction:column;gap:12px;max-height:56vh;overflow:auto;"></div>
-    <div class="modal-footer">
-      <button class="nb nb-ghost" onclick="closeOverlay('call-overlay')">CLOSE</button>
-    </div>
-  </div>
-</div>
-<style>
-#call-overlay .call-team{border:1px solid var(--line,#2a2a33);border-radius:12px;overflow:hidden;}
-#call-overlay .call-team-h{background:rgba(255,184,28,.12);padding:8px 12px;font-weight:700;font-size:13px;letter-spacing:.03em;display:flex;justify-content:space-between;align-items:center;gap:8px;}
-#call-overlay .call-team-n{font-weight:500;font-size:11px;color:var(--muted,#999);white-space:nowrap;}
-#call-overlay .call-row{display:flex;align-items:center;gap:10px;padding:9px 12px;border-top:1px solid var(--line,#23232b);}
-#call-overlay .call-who{flex:1;min-width:0;}
-#call-overlay .call-name{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-#call-overlay .call-lead{color:#FFB81C;font-size:10px;font-weight:700;margin-left:5px;}
-#call-overlay .call-num{font-size:12px;color:var(--muted,#999);margin-top:1px;}
-#call-overlay .call-acts{display:flex;gap:8px;flex:none;}
-#call-overlay .call-go,#call-overlay .call-wa{border:none;border-radius:10px;width:46px;height:40px;font-size:18px;line-height:1;cursor:pointer;color:#fff;}
-#call-overlay .call-go{background:#1DAA52;}
-#call-overlay .call-wa{background:#25D366;}
-#call-overlay .call-go:active,#call-overlay .call-wa:active{filter:brightness(.85);}
-</style>
 
 <!-- ═══════════════════ PAGE: STAFF ═══════════════════ -->
 <div class="page" id="pg-staff">
@@ -9742,7 +9708,6 @@ function updateTeamsBadge() {
 }
 
 function renderTeams() {
-  revealCallBtn();   // 📞 show the Call Team button only inside the Gowtham Admin app
   const body = document.getElementById('teams-body');
   if (!allRecords.length) {
     body.innerHTML = '<div class="chk-empty"><div class="big">NO DATA</div><p>CONNECT TO SUPABASE FIRST</p></div>';
@@ -12352,81 +12317,6 @@ function openPlainSheet(title, inner) {
   const w = window.open('', '_blank');
   if (!w) { toast('POP-UP BLOCKED — ALLOW POP-UPS TO PRINT','err'); return; }
   w.document.write(html); w.document.close();
-}
-
-// ════════════════ CALL TEAM (Gowtham Admin app only) ════════════════
-// The Admin app injects window.GowthamApp with call()/whatsapp(). In a plain
-// browser those don't exist, so the button and this whole feature stay hidden.
-function appCanCall(){
-  return !!(window.GowthamApp && typeof window.GowthamApp.call === 'function');
-}
-function appCanWhatsApp(){
-  return !!(window.GowthamApp && typeof window.GowthamApp.whatsapp === 'function');
-}
-function revealCallBtn(){
-  const b = document.getElementById('btn-call-team');
-  if (b) b.style.display = appCanCall() ? '' : 'none';
-}
-// a number worth a call button: strip non-digits, need a real length
-function dialable(n){
-  return String(n || '').replace(/[^0-9]/g, '').length >= 7;
-}
-function openCallModal(){
-  if (!appCanCall()){ toast('Calling works only inside the Gowtham Admin app', 'warn'); return; }
-  const s = document.getElementById('call-search'); if (s) s.value = '';
-  renderCallList();
-  openOverlay('call-overlay');
-}
-function renderCallList(){
-  const box = document.getElementById('call-list');
-  if (!box) return;
-  if (!allRecords.length){
-    box.innerHTML = '<div class="chk-empty"><div class="big">NO DATA</div><p>CONNECT TO SUPABASE FIRST</p></div>';
-    return;
-  }
-  const q = (document.getElementById('call-search').value || '').trim().toLowerCase();
-  const canWa = appCanWhatsApp();
-  let html = '';
-  buildTeams().forEach(t => {
-    const withNum = t.members.filter(m => dialable(m.mobileNo));
-    const matched = withNum.filter(m => !q
-      || t.name.toLowerCase().includes(q)
-      || t.code.toLowerCase().includes(q)
-      || fullName(m).toLowerCase().includes(q)
-      || String(m.mobileNo || '').toLowerCase().includes(q));
-    if (!matched.length) return;
-    // leader first
-    matched.sort((a, b) => {
-      const la = t.leader && String(t.leader.id) === String(a.id) ? 0 : 1;
-      const lb = t.leader && String(t.leader.id) === String(b.id) ? 0 : 1;
-      return la - lb || fullName(a).localeCompare(fullName(b));
-    });
-    html += '<div class="call-team"><div class="call-team-h">' + escHtml(t.name)
-      + '<span class="call-team-n">' + matched.length + ' with number</span></div>';
-    matched.forEach(m => {
-      const isLead = t.leader && String(t.leader.id) === String(m.id);
-      const num = String(m.mobileNo || '').trim();
-      html += '<div class="call-row"><div class="call-who">'
-        + '<div class="call-name">' + escHtml(fullName(m))
-        + (isLead ? ' <span class="call-lead">★ LEADER</span>' : '') + '</div>'
-        + '<div class="call-num">' + escHtml(num) + (m.code ? ' · ' + escHtml(m.code) : '') + '</div></div>'
-        + '<div class="call-acts">'
-        + (canWa ? '<button class="call-wa" title="WhatsApp" onclick="doWhatsApp(\'' + escAttr(num) + '\')">💬</button>' : '')
-        + '<button class="call-go" title="Call (SIM 2)" onclick="doCall(\'' + escAttr(num) + '\')">📞</button>'
-        + '</div></div>';
-    });
-    html += '</div>';
-  });
-  box.innerHTML = html
-    || '<div class="chk-empty"><div class="big">NO MATCH</div><p>No member with a number matches that search.</p></div>';
-}
-function doCall(n){
-  if (!appCanCall()) return;
-  try { window.GowthamApp.call(n); } catch(e){ toast('Call failed: ' + e, 'err'); }
-}
-function doWhatsApp(n){
-  if (!appCanWhatsApp()) return;
-  try { window.GowthamApp.whatsapp(n); } catch(e){ toast('WhatsApp failed: ' + e, 'err'); }
 }
 
 // ════════════════ BOOKER CARDS (upload Leader Copy PDFs) ════════════════
