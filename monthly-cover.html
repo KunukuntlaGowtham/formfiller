@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sevak Registry — Monthly Cover</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;700;800&family=Space+Mono:wght@400;700&display=swap');
+
+  :root{
+    --ink:#0f0f0f; --paper:#f7f4ef; --accent:#1A56FF; --on-accent:#ffffff;
+    --b: 4px solid var(--ink);
+    --sh: 10px 10px 0 var(--ink);
+    --shs: 5px 5px 0 var(--ink);
+  }
+  *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  html,body{margin:0}
+  body{
+    background:#d8d4cc;
+    font-family:'DM Sans',system-ui,Arial,sans-serif;
+    color:var(--ink);
+    padding:28px 16px 60px;
+    display:flex; flex-direction:column; align-items:center; gap:22px;
+  }
+
+  /* ---------- controls (screen only) ---------- */
+  .bar{
+    width:210mm; max-width:100%;
+    background:#fff; border:var(--b); box-shadow:var(--shs);
+    padding:14px 16px; display:flex; flex-wrap:wrap; align-items:center; gap:12px;
+  }
+  .bar .lead{font-family:'Bebas Neue',Impact,sans-serif;font-size:26px;letter-spacing:1px;margin-right:4px}
+  .bar label{font-weight:800;font-size:12px;text-transform:uppercase;letter-spacing:1px;display:flex;flex-direction:column;gap:4px}
+  .bar select,.bar input{
+    font-family:'Space Mono',monospace;font-size:16px;font-weight:700;
+    border:3px solid var(--ink);background:var(--paper);padding:8px 10px;border-radius:0;color:var(--ink);
+  }
+  .bar input{width:110px}
+  .bar .spring{flex:1}
+  .btn{
+    font-family:'Bebas Neue',Impact,sans-serif;font-size:22px;letter-spacing:1px;cursor:pointer;
+    border:3px solid var(--ink);background:var(--accent);color:var(--on-accent);
+    padding:9px 18px;box-shadow:var(--shs);transition:transform .05s ease;
+  }
+  .btn:active{transform:translate(3px,3px);box-shadow:2px 2px 0 var(--ink)}
+  .hint{width:210mm;max-width:100%;font-family:'Space Mono',monospace;font-size:12px;color:#444;margin-top:-8px}
+
+  /* ---------- the A4 cover ---------- */
+  .page{
+    width:210mm; height:297mm; background:var(--paper);
+    border:var(--b); box-shadow:var(--sh); position:relative; overflow:hidden;
+    /* faint dot grid for texture */
+    background-image:radial-gradient(var(--dot,#e4e0d6) 1.4px, transparent 1.4px);
+    background-size:22px 22px;
+  }
+  /* big color corner wedges */
+  .page::before{content:"";position:absolute;top:0;right:0;width:240px;height:240px;background:var(--accent);
+    clip-path:polygon(100% 0,0 0,100% 100%);opacity:1}
+  .page::after{content:"";position:absolute;bottom:0;left:0;width:150px;height:150px;background:var(--accent);
+    clip-path:polygon(0 100%,0 0,100% 100%);opacity:1}
+
+  .inner{position:absolute;inset:18mm;display:flex;flex-direction:column;z-index:2}
+
+  .top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .brand{display:inline-flex;align-items:center;gap:10px;background:var(--ink);color:#fff;
+    border:var(--b);box-shadow:var(--shs);padding:9px 16px}
+  .brand .lotus{font-size:24px;line-height:1}
+  .brand .txt{font-family:'Bebas Neue',Impact,sans-serif;font-size:30px;letter-spacing:2px}
+  .stamp{font-family:'Space Mono',monospace;font-weight:700;font-size:12px;text-align:right;line-height:1.5;
+    border:3px solid var(--ink);padding:6px 10px;background:#fff}
+
+  .kicker{margin-top:34px;font-family:'Space Mono',monospace;font-weight:700;letter-spacing:5px;
+    font-size:15px;text-transform:uppercase}
+  .kicker .b{background:var(--accent);color:var(--on-accent);padding:2px 8px;border:2px solid var(--ink)}
+
+  .hero{flex:1;display:flex;flex-direction:column;justify-content:center}
+  .month{
+    font-family:'Bebas Neue',Impact,sans-serif;font-weight:400;color:var(--accent);
+    font-size:140px;line-height:.82;letter-spacing:1px;text-transform:uppercase;
+    -webkit-text-stroke:2px var(--ink); paint-order:stroke fill;
+    text-shadow:var(--shs);
+    word-break:break-word;
+  }
+  .yearwrap{display:flex;align-items:flex-end;gap:16px;margin-top:26px}
+  .yearlbl{font-family:'DM Sans',sans-serif;font-weight:800;font-size:18px;letter-spacing:2px;
+    text-transform:uppercase;line-height:1.1;max-width:150px}
+  .year{
+    font-family:'Bebas Neue',Impact,sans-serif;font-size:96px;line-height:.8;letter-spacing:2px;
+    background:var(--accent);color:var(--on-accent);border:var(--b);box-shadow:var(--shs);
+    padding:6px 22px 2px;
+  }
+
+  .chips{display:flex;gap:10px;margin-top:30px}
+  .chips i{width:38px;height:38px;border:3px solid var(--ink);display:block}
+
+  .foot{margin-top:26px;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;
+    border-top:3px solid var(--ink);padding-top:12px}
+  .foot .sign{font-family:'Space Mono',monospace;font-size:12.5px;font-weight:700}
+  .foot .sign b{display:block;font-size:11px;color:#555;font-weight:700;letter-spacing:1px;margin-bottom:16px}
+  .foot .om{font-family:'DM Sans',sans-serif;font-weight:800;font-size:15px;letter-spacing:1px}
+
+  /* ---------- print ---------- */
+  @page{size:A4;margin:0}
+  @media print{
+    body{background:#fff;padding:0;gap:0}
+    .bar,.hint{display:none !important}
+    .page{box-shadow:none;border:none;margin:0}
+  }
+</style>
+</head>
+<body>
+
+  <!-- editable controls — these do NOT print -->
+  <div class="bar">
+    <span class="lead">🪷 Monthly Cover</span>
+    <label>Month
+      <select id="selMonth"></select>
+    </label>
+    <label>Year
+      <input id="inYear" type="number" min="2000" max="2100" step="1">
+    </label>
+    <span class="spring"></span>
+    <button class="btn" onclick="window.print()">🖨 Print / Save PDF</button>
+  </div>
+  <div class="hint">Pick the month &amp; year above — the cover updates instantly. Then “Print / Save PDF”. Each month gets its own vibrant colour automatically.</div>
+
+  <!-- the cover -->
+  <div class="page" id="page">
+    <div class="inner">
+      <div class="top">
+        <div class="brand"><span class="lotus">🪷</span><span class="txt">SEVAK REGISTRY</span></div>
+        <div class="stamp">TTD · TIRUPATI<br>SEVA BOOKINGS</div>
+      </div>
+
+      <div class="kicker"><span class="b">MONTHLY</span> SEVA BOOKING REGISTER</div>
+
+      <div class="hero">
+        <div class="month" id="outMonth">DECEMBER</div>
+        <div class="yearwrap">
+          <div class="yearlbl">BOOKINGS FOR THE YEAR</div>
+          <div class="year" id="outYear">2026</div>
+        </div>
+        <div class="chips">
+          <i style="background:#FFE500"></i><i style="background:#FF2D78"></i>
+          <i style="background:#1A56FF"></i><i style="background:#00C16A"></i>
+          <i style="background:#FF6B00"></i><i style="background:#E63030"></i>
+        </div>
+      </div>
+
+      <div class="foot">
+        <div class="sign"><b>PREPARED BY</b>_____________________________</div>
+        <div class="om">॥ ॐ నమో వేంకటేశాయ ॥</div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  var MONTHS = ["JANUARY","FEBRUARY","MARCH","APRIL","MAY","JUNE",
+                "JULY","AUGUST","SEPTEMBER","OCTOBER","NOVEMBER","DECEMBER"];
+  // one vibrant colour per month
+  var COLORS = ["#1A56FF","#FF2D78","#00C16A","#FF6B00","#E6A700","#E63030",
+                "#7B2FF7","#00B4C6","#D6009A","#5F9E00","#3B2FB0","#0EA5E9"];
+
+  var selMonth = document.getElementById('selMonth');
+  var inYear   = document.getElementById('inYear');
+  MONTHS.forEach(function(m,i){
+    var o=document.createElement('option'); o.value=i; o.textContent=m.charAt(0)+m.slice(1).toLowerCase();
+    selMonth.appendChild(o);
+  });
+
+  // pick a readable text colour (black/white) for a given background
+  function onColor(hex){
+    var r=parseInt(hex.substr(1,2),16),g=parseInt(hex.substr(3,2),16),b=parseInt(hex.substr(5,2),16);
+    var L=(0.2126*r+0.7152*g+0.0722*b)/255;
+    return L>0.62 ? "#0f0f0f" : "#ffffff";
+  }
+  // a soft tint of the accent for the page dot-grid
+  function tint(hex){
+    var r=parseInt(hex.substr(1,2),16),g=parseInt(hex.substr(3,2),16),b=parseInt(hex.substr(5,2),16);
+    r=Math.round(r+(245-r)*0.82); g=Math.round(g+(240-g)*0.82); b=Math.round(b+(230-b)*0.82);
+    return "rgb("+r+","+g+","+b+")";
+  }
+
+  function render(){
+    var mi = parseInt(selMonth.value,10);
+    var col = COLORS[mi];
+    document.getElementById('outMonth').textContent = MONTHS[mi];
+    document.getElementById('outYear').textContent  = inYear.value || '';
+    var root = document.documentElement.style;
+    root.setProperty('--accent', col);
+    root.setProperty('--on-accent', onColor(col));
+    document.getElementById('page').style.setProperty('--dot', tint(col));
+  }
+
+  // default to the current month / year
+  var now = new Date();
+  selMonth.value = now.getMonth();
+  inYear.value   = now.getFullYear();
+  selMonth.addEventListener('change', render);
+  inYear.addEventListener('input', render);
+  render();
+</script>
+</body>
+</html>
